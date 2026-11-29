@@ -4,7 +4,11 @@ Echo 把一场面试整理成一篇可以回听的纪要。打开文档，先读
 
 ## 安装 Mac 应用
 
-Echo 支持运行 macOS 15 或更高版本的 Apple Silicon Mac（M 系列芯片）。从[发布页](https://github.com/Shichaoxx/Echo/releases/tag/v1.0.0-alpha.3)下载并打开 `Echo-1.0.0-alpha.3-macOS-arm64.dmg`。首次安装，把 **Echo.app** 拖入「应用程序」。升级时，先退出 Echo，再把 **Echo.app** 拖到原来的安装目录（系统的 `/Applications` 或个人的 `~/Applications`），以免在两个目录中各留一份。出现同名提示时选择「替换」，再从安装目录打开 **Echo**。
+Echo 支持运行 macOS 15 或更高版本的 Apple Silicon Mac（M 系列芯片）。从[发布页](https://github.com/Shichaoxx/Echo/releases/tag/v1.0.0-alpha.4)下载并打开 `Echo-1.0.0-alpha.4-macOS-arm64.dmg`。首次安装，把 **Echo.app** 拖入「应用程序」，再从安装目录打开。
+
+从 alpha.4 起，可以在 Mac 屏幕顶部选择 **Echo → 检查更新…**。有新版时，点击更新窗口中的安装按钮，下载完成后按提示重启。Echo 会验证安装包的签名，在原位置更新并沿用个人资料库。正在转写时可以先下载，等转写完成再安装。
+
+从 alpha.3 或更早的 1.x 版本升级到带更新菜单的版本，需要先退出 Echo，将新包里的 **Echo.app** 拖到原来的安装目录（`/Applications` 或 `~/Applications`），选择「替换」。
 
 在同一台 Mac、同一用户下升级 1.x，打开 Echo 就能继续使用原来的录音、逐字稿、纪要和修订历史。如果之前装过 **Echo 1.app**，它使用同一个 1.x 资料库。确认能看到自己的纪要后，可以把「应用程序」里旧的 **Echo 1.app** 移到废纸篓。
 
@@ -79,10 +83,16 @@ cd frontend && npx playwright test
 python3 scripts/build_macos.py --model-dir "/path/to/whisper-turbo"
 ```
 
-可指定包含 `config.json` 和 `weights.safetensors` 的已有模型目录，也可省略 `--model-dir`，由脚本下载固定版本并校验 SHA-256。安装镜像及校验文件写入 `dist/v1.0.0-alpha.3/`。第三方软件的许可证及来源随应用分发。
+可指定包含 `config.json` 和 `weights.safetensors` 的已有模型目录，也可省略 `--model-dir`，由脚本下载固定版本并校验 SHA-256。安装镜像及校验文件写入 `dist/v<版本号>/`。第三方软件的许可证及来源随应用分发。
 
 如有 Developer ID 身份和已配置的公证凭据，可传入 `--identity` 和 `--notary-profile` 构建签名、公证的发行包。要验收最终产物，挂载 DMG 后，用下面的命令从空的临时资料库导入示例录音并实际完成本机转写：
 
 ```sh
 python3 tests/packaged_asr.py "/Volumes/Echo/Echo.app"
+```
+
+发布应用内更新时，递增 `scripts/build_macos.py` 中的 `BUILD_NUMBER`。将最终 DMG 上传到对应版本的 GitHub Release，再用相同的 DMG 生成更新条目，将 `updates/appcast.xml` 推送到 `v1/rebuild`。签名工具使用发布者钥匙串中 `io.github.shichaoxx.echo.v1` 账户的 Ed25519 密钥，应用内仅嵌入对应的公钥。
+
+```sh
+python3 scripts/macos/update_appcast.py dist/v1.0.0-alpha.4/Echo-1.0.0-alpha.4-macOS-arm64.dmg --sparkle-bin /path/to/Sparkle/bin
 ```

@@ -1,6 +1,7 @@
 """Build Echo for Apple Silicon with a self-contained offline transcription runtime."""
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -16,10 +17,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 RECIPES = ROOT / "scripts/macos"
 VERSION = json.loads((ROOT / "frontend/package.json").read_text())["version"]
-BUILD_NUMBER = "3"  # Increase for each release, including prereleases.
+BUILD_NUMBER = "4"  # 每次发布递增。 Increase for each release, including prereleases.
 APP_NAME = "Echo"
 STEM = f"Echo-{VERSION}-macOS-arm64"
 MACOS_MIN = "15.0"
+SPARKLE_ARCHIVE = "Sparkle-2.10.1.tar.xz"
+SPARKLE_URL = "https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/" + SPARKLE_ARCHIVE
+SPARKLE_HASH = "1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27"
+UPDATE_FEED = "https://raw.githubusercontent.com/Shichaoxx/Echo/v1/rebuild/updates/appcast.xml"
 PYTHON_ARCHIVE = "cpython-3.13.18+20261124-aarch64-apple-darwin-install_only_stripped.tar.gz"
 PYTHON_URL = "https://github.com/astral-sh/python-build-standalone/releases/download/20261124/" + PYTHON_ARCHIVE
 PYTHON_HASH = "296f0903cccda15a5c9d3d8393cd2204718aeffd9b095a00f812d75c7b1c0967"
@@ -124,14 +129,32 @@ def bundle_model(resources, cache, source):
     shutil.copyfile(RECIPES / "WHISPER-LICENSE.txt", resources / "Notices/WHISPER-LICENSE.txt")
 
 
+def bundle_sparkle(resources, tmp, cache):
+    sdk = tmp / "sparkle-sdk"
+    sdk.mkdir()
+    archive = fetch(cache, SPARKLE_ARCHIVE, SPARKLE_URL, SPARKLE_HASH)
+    run("/usr/bin/tar", "-xf", archive, "-C", sdk)
+    frameworks = resources.parent / "Frameworks"
+    shutil.copytree(sdk / "Sparkle.framework", frameworks / "Sparkle.framework", symlinks=True)
+    shutil.copyfile(sdk / "LICENSE", resources / "Notices/SPARKLE-LICENSE.txt")
+
+
 def configure_app(resources, binary):
+    public_key = (ROOT / "macos/sparkle-public-key.txt").read_text().strip()
+    if len(base64.b64decode(public_key, validate=True)) != 32:
+        raise ValueError("Expected a 32-byte Ed25519 update public key")
     run("xcrun", "swiftc", "-swift-version", "5", "-O", "-target", "arm64-apple-macos15.0",
+        "-F", resources.parent / "Frameworks", "-framework", "Sparkle",
+        "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks",
         ROOT / "macos/main.swift", "-o", binary)
     manifest = dict(
         CFBundleExecutable=binary.name, CFBundleIdentifier="io.github.shichaoxx.echo.v1",
         CFBundleName=APP_NAME, CFBundleDisplayName=APP_NAME, CFBundlePackageType="APPL",
         CFBundleShortVersionString=VERSION.split("-")[0], CFBundleVersion=BUILD_NUMBER,
         EchoReleaseVersion=VERSION, LSMinimumSystemVersion=MACOS_MIN, CFBundleIconFile="Echo.icns",
+        CFBundleDevelopmentRegion="zh-Hans", CFBundleLocalizations=["zh-Hans", "en"],
+        SUFeedURL=UPDATE_FEED, SUPublicEDKey=public_key, SUEnableAutomaticChecks=False,
+        SUVerifyUpdateBeforeExtraction=True,
         NSHighResolutionCapable=True,
         NSAppTransportSecurity={"NSAllowsLocalNetworking": True},
     )
@@ -177,7 +200,7 @@ def validate_and_sign(app, identity):
     options = ["--force", "--sign", identity]
     if identity != "-":
         options.extend(["--options", "runtime", "--timestamp"])
-    binaries = list(native_binaries(app))
+    binaries = [*native_binaries(app / "Contents/MacOS"), *native_binaries(app / "Contents/Resources")]
     for path in binaries:
         output = subprocess.check_output(["otool", "-arch", "arm64", "-l", path], text=True)
         if "Load command 0" not in output:
@@ -201,6 +224,15 @@ def validate_and_sign(app, identity):
             elif kind.endswith("DYLIB"):
                 raise ValueError(f"Non-relocatable library in {path.name}: {ref}")
         run("codesign", *options, path, stderr=subprocess.PIPE)
+    # SDK 自带强化运行时的临时签名。 The official SDK is already ad-hoc signed with hardened runtime.
+    if identity != "-":
+        framework = app / "Contents/Frameworks/Sparkle.framework"
+        version = framework / "Versions/Current"
+        run("codesign", *options, version / "XPCServices/Installer.xpc")
+        run("codesign", *options, "--preserve-metadata=entitlements", version / "XPCServices/Downloader.xpc")
+        run("codesign", *options, version / "Autoupdate")
+        run("codesign", *options, version / "Updater.app")
+        run("codesign", *options, framework)
     run("codesign", *options, app)
     run("codesign", "--verify", "--deep", "--strict", app)
 
@@ -219,6 +251,7 @@ def build(args, tmp):
     python = bundle_python(resources, tmp, cache, args.wheelhouse)
     bundle_ffmpeg(resources, tmp, cache)
     bundle_model(resources, cache, args.model_dir)
+    bundle_sparkle(resources, tmp, cache)
     configure_app(resources, binary)
     validate_and_sign(app, args.identity)
     env = dict(HOME=str(tmp), PATH=f"{resources}/media-tools:/usr/bin:/bin", PYTHONDONTWRITEBYTECODE="1")

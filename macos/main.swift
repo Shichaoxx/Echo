@@ -1,10 +1,31 @@
 import AppKit
+import Sparkle
 import WebKit
+
+// Sparkle compares numeric builds, but users need to see the full prerelease name.
+private final class EchoVersionDisplay: NSObject, SUVersionDisplay {
+    private let release = Bundle.main.object(forInfoDictionaryKey: "EchoReleaseVersion") as? String
+
+    func formatUpdateVersion(fromUpdate update: SUAppcastItem,
+                             andBundleDisplayVersion installed: AutoreleasingUnsafeMutablePointer<NSString>,
+                             withBundleVersion build: String) -> String {
+        if let release { installed.pointee = release as NSString }
+        return update.displayVersionString
+    }
+
+    func formatBundleDisplayVersion(_ version: String, withBundleVersion build: String,
+                                    matchingUpdate update: SUAppcastItem?) -> String {
+        release ?? version
+    }
+}
 
 // Each window owns one ephemeral loopback service. All durable data lives outside the bundle.
 @MainActor
-final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate {
+final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate, SPUUpdaterDelegate, SPUStandardUserDriverDelegate {
     private let files = FileManager.default
+    private lazy var updates = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self,
+                                                            userDriverDelegate: self)
+    nonisolated func standardUserDriverRequestsVersionDisplayer() -> SUVersionDisplay? { EchoVersionDisplay() }
     private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1190, height: 800),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                   backing: .buffered, defer: false)
@@ -60,6 +81,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDele
         }
         let app = menu("Echo")
         add("关于 Echo", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "", app, NSApp)
+        add("检查更新…", #selector(SPUStandardUpdaterController.checkForUpdates(_:)), "", app, updates)
         app.addItem(.separator())
         add("隐藏 Echo", #selector(NSApplication.hide(_:)), "h", app, NSApp)
         add("退出 Echo", #selector(NSApplication.terminate(_:)), "q", app, NSApp)
@@ -82,6 +104,26 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDele
 
     @objc private func openPersonal() { changeLibrary(false) }
     @objc private func openDemo() { changeLibrary(true) }
+    private func libraryDirectory(demo: Bool) -> URL {
+        let path = ProcessInfo.processInfo.environment[demo ? "ECHO_DEMO_DIR" : "ECHO_DATA_DIR"]
+        return path.map { URL(fileURLWithPath: $0) }
+            ?? support.appendingPathComponent(demo ? "Echo 1.x/demo" : "Echo 1.x/library")
+    }
+    func updaterShouldRelaunchApplication(_ updater: SPUUpdater) -> Bool {
+        // 后台转写进程会持续持有资料库锁。 The detached transcription worker holds this lock for its lifetime.
+        for demo in [false, true] {
+            let lock = libraryDirectory(demo: demo).appendingPathComponent("asr.lock")
+            let fd = open(lock.path, O_RDONLY)
+            guard fd >= 0 else { continue }
+            let busy = flock(fd, LOCK_SH | LOCK_NB) != 0 && errno == EWOULDBLOCK
+            close(fd)
+            if busy {
+                message("录音正在转写", "请在转写完成后再次选择「检查更新…」安装新版。")
+                return false
+            }
+        }
+        return true
+    }
     private func changeLibrary(_ next: Bool) {
         guard demo != next else { return }
         confirmLeaving { [weak self] in self?.demo = next; self?.start() }
@@ -121,8 +163,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDele
         status.isHidden = false
         window.title = demo ? "Echo · 示例资料库" : "Echo"
         let env = ProcessInfo.processInfo.environment
-        let data = env[demo ? "ECHO_DEMO_DIR" : "ECHO_DATA_DIR"].map { URL(fileURLWithPath: $0) }
-            ?? support.appendingPathComponent(demo ? "Echo 1.x/demo" : "Echo 1.x/library")
+        let data = libraryDirectory(demo: demo)
         let task = Process(), output = Pipe(), input = Pipe()
         task.executableURL = resources.appendingPathComponent("runtime/bin/python3")
         task.currentDirectoryURL = resources
