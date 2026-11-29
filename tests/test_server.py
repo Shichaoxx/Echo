@@ -4,6 +4,7 @@ import hashlib
 import http.client
 import io
 import json
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -11,6 +12,7 @@ import threading
 import unittest
 import wave
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -28,6 +30,35 @@ def audio_bytes():
 
 
 class DesktopLifecycle(unittest.TestCase):
+    def test_upgrade_preserves_alpha3_library_and_can_append_a_revision(self):
+        # 由已发行的 alpha.3 写入，避免新旧两端一起变化。 Freeze data written by the released alpha.3.
+        fixture = Path(__file__).with_name("fixtures") / "alpha3-library.sql"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with closing(sqlite3.connect(root / "echo-v1.sqlite3")) as db:
+                db.executescript(fixture.read_text(encoding="utf-8"))
+                key, asset = db.execute("SELECT id, asset FROM recordings").fetchone()
+                run_id, = db.execute("SELECT id FROM runs").fetchone()
+            (root / "media").mkdir()
+            raw = audio_bytes()
+            (root / "media" / asset).write_bytes(raw)
+
+            store = Store(root)
+            self.assertEqual([r["id"] for r in store.recordings()], [key])
+            source = store.run(key, run_id)
+            self.assertEqual(source["segments"][0]["text"], "先试用一周。")
+            self.assertEqual(source["source_sha256"], hashlib.sha256(raw).hexdigest())
+            self.assertTrue(source["media_url"])
+            for revision, author, summary in [(1, "agent", "决定先试用。"), (2, "user", "已确认试用一周。")]:
+                doc = store.minutes(key, revision)["document"]
+                self.assertEqual((doc["source_run_id"], doc["author"]), (run_id, author))
+                self.assertEqual(doc["blocks"][0]["text"], summary)
+                self.assertTrue(doc["blocks"][0]["evidence"][0]["playable"])
+            store.append(key, 2, edits=[{"id": "summary", "title": "总结", "text": "升级后继续修订。"}])
+            latest = Store(root).detail(key)
+            self.assertEqual(latest["document"]["blocks"][0]["text"], "升级后继续修订。")
+            self.assertEqual([r["revision"] for r in latest["history"]], [3, 2, 1])
+
     def test_closing_launcher_pipe_stops_the_bound_server(self):
         root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as folder:

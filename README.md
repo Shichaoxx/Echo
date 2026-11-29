@@ -6,7 +6,7 @@ Echo 把一场面试整理成一篇可以回听的纪要。打开文档，先读
 
 Echo 支持运行 macOS 15 或更高版本的 Apple Silicon Mac（M 系列芯片）。从[发布页](https://github.com/Shichaoxx/Echo/releases/tag/v1.0.0-alpha.3)下载并打开 `Echo-1.0.0-alpha.3-macOS-arm64.dmg`。首次安装，把 **Echo.app** 拖入「应用程序」。升级时，先退出 Echo，再把 **Echo.app** 拖到原来的安装目录（系统的 `/Applications` 或个人的 `~/Applications`），以免在两个目录中各留一份。出现同名提示时选择「替换」，再从安装目录打开 **Echo**。
 
-如果之前装过 **Echo 1.app**，新版会直接打开原有的 1.x 资料库。确认能看到自己的纪要后，可以把「应用程序」里旧的 **Echo 1.app** 移到废纸篓。
+在同一台 Mac、同一用户下升级 1.x，打开 Echo 就能继续使用原来的录音、逐字稿、纪要和修订历史。如果之前装过 **Echo 1.app**，它使用同一个 1.x 资料库。确认能看到自己的纪要后，可以把「应用程序」里旧的 **Echo 1.app** 移到废纸篓。
 
 从 0.x 升级时，旧录音和逐字稿仍在原资料库，导入方法见下文。如果曾启用旧版后台服务，可在访达按 ⇧⌘G，前往 `~/Library/LaunchAgents/`。如果找到 `io.github.shichaoxx.echo.desktop.plist`，运行以下命令退出旧服务，再在访达中将这一个 plist 移到废纸篓，以免下次登录时重新启动。
 
@@ -54,6 +54,8 @@ ECHO_WHISPER_MODEL="/path/to/whisper-turbo" ./start.command
 ## 数据与运行
 
 默认个人库位于 `~/Library/Application Support/Echo 1.x/library`，演示库位于其同级的 `demo`。每个库下的 `media/` 存放媒体，`echo-v1.sqlite3` 存放转写、纪要修订和任务状态。备份时先结束转写并停止服务，再复制整个资料库。分享交接文字会一并分享里面的逐字稿。
+
+个人库路径独立于应用的发布版本号。后续如需更改存储格式，应先保留可恢复的旧库，再迁移并核对录音、逐字稿和修订历史。后端回归测试包含由已发布的 alpha.3 创建的资料库，会验证新版能打开旧记录、核对原声并继续保存修订。
 
 前端使用 React、TypeScript 和 Vite。本机 Python 服务仅监听回环地址。同一次转写内的片段索引和原媒体时间可定位历史引文；服务从固定的转写中提取引文，回听时校验媒体。目录、图表、章节和导出共同引用同一份纪要修订。
 
