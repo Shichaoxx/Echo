@@ -13,6 +13,26 @@ async function options(page: Page) {
   await page.getByLabel('文档操作').click();
 }
 
+test('scrolling tracks the current section after an evidence block expands', async ({ page }) => {
+  await openExample(page, '夜班公交的到站提醒');
+  const scroller = page.locator('.ed-scroll');
+  const current = page.locator('.ed-aside [aria-current="location"]');
+  const chapter = page.locator('#ed-chapter');
+  await chapter.evaluate((section) => section.scrollIntoView({ block: 'start' }));
+  await expect(current).toHaveText('智能章节');
+  const previousOffset = await scroller.evaluate((el) => el.scrollTop);
+
+  await scroller.evaluate((el) => { el.scrollTop = 0; });
+  await expect(current).toHaveText('总结');
+  await page.locator('#ed-summary .ed-proof > summary').first().click();
+  await scroller.evaluate((el, offset) => { el.scrollTop = offset; }, previousOffset);
+  await expect(current).toHaveText('总结');
+  await chapter.evaluate((section) => section.scrollIntoView({ block: 'start' }));
+  await expect(current).toHaveText('智能章节');
+  await scroller.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await expect(current).toHaveText('相关资料');
+});
+
 test('a follow-up on the overview opens its cited source and plays the pinned interval', async ({ page }) => {
   await openExample(page, '夜班公交的到站提醒');
   await expect(page.locator('#ed-chapter > .ed-block')).toHaveCount(3);
@@ -51,6 +71,21 @@ test('a follow-up on the overview opens its cited source and plays the pinned in
   const time = await player.evaluate((audio: HTMLAudioElement) => audio.currentTime);
   expect(time).toBeGreaterThanOrEqual(interval.start - 0.1);
   expect(time).toBeLessThan(interval.end);
+  const progress = await page.getByRole('slider', { name: '引文播放位置' }).evaluate(async (input: HTMLInputElement) => {
+    const audio = document.querySelector('audio')!;
+    let ticks = 0;
+    const countTick = () => { ticks++; };
+    audio.addEventListener('timeupdate', countTick);
+    const positions = new Set<number>();
+    const start = performance.now();
+    while (performance.now() - start < 650) {
+      await new Promise(requestAnimationFrame);
+      positions.add(input.valueAsNumber);
+    }
+    audio.removeEventListener('timeupdate', countTick);
+    return { positions: positions.size, ticks };
+  });
+  expect(progress.positions).toBeGreaterThan(progress.ticks + 1);
   await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.paused)).toBe(true);
   const stoppedAt = await player.evaluate((audio: HTMLAudioElement) => audio.currentTime);
   expect(stoppedAt).toBeGreaterThanOrEqual(interval.end - 0.1);

@@ -19,7 +19,7 @@
   --echo-glass-color: rgb(251 250 246 / 78%);
   --echo-glass-border: rgb(92 78 55 / 19%);
   --echo-glass-shadow: 0 6px 23px -12px rgb(58 40 18 / 22%), inset 0 1px rgb(255 255 255 / 76%);
-  --echo-spring: cubic-bezier(0.18, 1.65, 0.32, 1);
+  --echo-spring: linear(0, 0.48 12%, 0.84 23%, 1.055 39%, 1.015 58%, 0.994 74%, 1);
   font-family: var(--echo-sans);
   background: var(--echo-paper);
   color: var(--echo-ink);
@@ -68,37 +68,26 @@
 }
 
 .echo-press {
+  --echo-press-scale: 0.965;
+}
+
+:where(.echo-press, .echo-doc button, .echo-doc summary, .return-link) {
   -webkit-tap-highlight-color: transparent;
-  transition:
-    scale 340ms var(--echo-spring),
-    translate 340ms var(--echo-spring),
-    background-color 150ms ease,
-    border-color 150ms ease,
-    color 150ms ease,
-    box-shadow 150ms ease;
-}
-@media (hover: hover) and (pointer: fine) {
-  .echo-press:where(:hover:not(:disabled)) {
-    translate: 0 -1px;
-    scale: var(--echo-hover-scale, 1.015);
+
+  &:active:not(:disabled) {
+    opacity: 0.86;
   }
-}
-.echo-press:where(:active:not(:disabled)) {
-  translate: 0 1px;
-  scale: var(--echo-press-scale, 0.955);
-  transition-duration: 65ms;
-  transition-timing-function: ease-out;
+
+  @media (prefers-reduced-motion: no-preference) {
+    transition: transform 240ms var(--echo-spring), opacity 100ms ease-out;
+
+    &:active:not(:disabled) {
+      transform: translateY(1px) scale(var(--echo-press-scale, 1));
+      transition: transform 45ms ease-out, opacity 45ms ease-out;
+    }
+  }
 }
 :where(a, button, summary, input, select, textarea):focus-visible {
   outline: 2px solid var(--echo-link);
   outline-offset: 3px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .echo-press,
-  .echo-press:where(:hover, :active) {
-    scale: none;
-    translate: none;
-    transition: none;
-  }
 }

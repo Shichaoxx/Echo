@@ -42,7 +42,7 @@
   max-width: 1410px;
   margin-inline: auto;
   display: grid;
-  grid-template-columns: clamp(165px, 16vw, 220px) minmax(0, 1fr);
+  grid-template-columns: clamp(208px, 20vw, 270px) minmax(0, 1fr);
 }
 .ed-scroll {
   min-width: 0;
@@ -52,9 +52,9 @@
   scroll-padding-top: var(--ed-bar-offset);
 }
 .ed-article {
-  width: min(100%, 1060px);
+  width: min(100%, 944px);
   margin-inline: auto;
-  padding: calc(var(--ed-bar-offset) + 28px) clamp(26px, 3.6vw, 56px) 160px;
+  padding: calc(var(--ed-bar-offset) + 34px) clamp(28px, 4.6vw, 66px) 160px;
   overflow-wrap: anywhere;
 }
 
@@ -149,6 +149,10 @@
 .ed-mobile summary::-webkit-details-marker {
   display: none;
 }
+.ed-more {
+  font: 650 17px/1 var(--echo-sans);
+  letter-spacing: 2px;
+}
 .ed-menu-panel,
 .ed-mobile .ed-toc {
   position: absolute;
@@ -190,14 +194,16 @@
 
 .ed-aside {
   overflow: auto;
-  padding: calc(var(--ed-bar-offset) + 40px) 12px 60px clamp(18px, 2.3vw, 36px);
+  padding: calc(var(--ed-bar-offset) + 32px) clamp(13px, 1.4vw, 22px) 60px clamp(16px, 1.9vw, 32px);
+  background: color-mix(in srgb, var(--echo-panel) 55%, var(--echo-paper));
+  border-inline-end: 1px solid var(--echo-rule);
 }
 .ed-aside-title {
   color: var(--echo-muted);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.08em;
-  margin-bottom: 15px !important;
+  margin: 0 10px 10px !important;
 }
 .ed-toc {
   display: grid;
@@ -205,31 +211,34 @@
   gap: 3px;
 }
 .ed-toc button {
+  position: relative;
   text-align: left;
   color: var(--echo-muted);
   font-size: 14px;
   line-height: 1.4;
   border-radius: 7px;
-  padding: 8px 12px;
-}
-.ed-toc button[aria-current='location'] {
-  color: var(--echo-link);
-  font-weight: 650;
-  background: var(--echo-tint);
+  padding: 9px 13px;
 }
 .ed-toc button:hover {
   color: var(--echo-ink);
   background: var(--echo-panel);
 }
+.ed-toc button[aria-current='location'] {
+  color: var(--echo-link);
+  font-weight: 650;
+  background: color-mix(in srgb, var(--echo-tint) 80%, var(--echo-surface));
+}
+.ed-toc button[aria-current='location']::before {
+  content: '';
+  position: absolute;
+  inset: 28% auto 28% 0;
+  width: 3px;
+  background: var(--echo-link);
+  border-radius: 3px;
+}
 
 .ed-heading {
   padding-bottom: clamp(28px, 3.4vw, 48px);
-}
-.ed-has-map {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(205px, 24vw, 294px);
-  align-items: center;
-  gap: clamp(26px, 4vw, 66px);
 }
 .ed-doctype {
   display: flex;
@@ -273,16 +282,17 @@
   padding-inline: 8px;
 }
 .ed-map {
-  align-self: center;
-  padding: 15px 18px 12px;
-  border: 1px solid var(--echo-rule);
-  border-top: 2px solid var(--echo-accent);
-  border-radius: 4px;
-  background: var(--echo-panel);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 10px 8px;
+  border-top: 1px solid var(--echo-rule);
+  margin-top: 26px;
+  padding: 20px 8px 0;
 }
 .ed-map-caption {
   display: flex;
-  justify-content: space-between;
+  gap: 8px;
   align-items: center;
   color: var(--echo-muted);
   font-size: 12px;
@@ -292,16 +302,14 @@
   color: var(--echo-ink);
 }
 .ed-map-duration {
-  margin-top: 4px;
-  color: var(--echo-link);
-  font: 500 36px/1.16 var(--echo-display);
-  letter-spacing: -0.04em;
+  color: var(--echo-muted);
+  font: 12px/1.4 var(--echo-mono);
   font-variant-numeric: tabular-nums;
 }
 .ed-map-track {
+  grid-column: 1/-1;
   position: relative;
-  height: 5px;
-  margin: 9px 0 7px;
+  height: 3px;
   overflow: hidden;
   border-radius: 3px;
   background: var(--echo-rule);
@@ -319,9 +327,10 @@
   background: var(--echo-blue);
 }
 .ed-map ol {
+  grid-column: 1/-1;
   padding: 0;
   list-style: none;
-  max-height: 100px;
+  max-height: 225px;
   overflow: auto;
 }
 .ed-map li button {
@@ -329,23 +338,28 @@
   align-items: baseline;
   text-align: left;
   width: 100%;
-  padding: 3px 2px;
-  gap: 10px;
+  padding: 7px 4px;
+  gap: 8px;
+  border-radius: 6px;
   font-size: 12px;
   line-height: 1.55;
 }
 .ed-map li button:hover {
   color: var(--echo-link);
+  background: var(--echo-tint);
 }
 .ed-map li time {
-  color: var(--echo-muted);
+  flex-shrink: 0;
+  color: var(--echo-link);
   font: 11px/1.4 var(--echo-mono);
 }
 .ed-map li span {
   min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .ed-map ol:focus-within {
   outline-offset: 2px;
@@ -404,8 +418,8 @@
 }
 .ed-board-group {
   --ed-group: var(--echo-link);
-  border-top: 2px solid var(--ed-group);
-  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--ed-group) 19%, var(--echo-paper));
+  border-radius: 12px;
   padding: 13px 17px 17px;
   background: color-mix(in srgb, var(--ed-group) 6%, var(--echo-paper));
 }
@@ -652,11 +666,7 @@
 
 @media (max-width: 970px) {
   .ed-shell {
-    grid-template-columns: 156px minmax(0, 1fr);
-  }
-  .ed-has-map {
-    grid-template-columns: minmax(0, 1fr) 205px;
-    gap: 22px;
+    grid-template-columns: 214px minmax(0, 1fr);
   }
   .ed-heading h1 {
     font-size: 36px;
@@ -694,11 +704,17 @@
   .ed-article {
     padding-top: calc(var(--ed-bar-offset) + 8px);
   }
+  .ed-map {
+    padding: 12px 15px;
+    border: 1px solid var(--echo-rule);
+    border-radius: 12px;
+    background: var(--echo-surface);
+  }
+  .ed-map ol {
+    max-height: 9rem;
+  }
 }
 @media (max-width: 620px) {
-  .ed-has-map {
-    display: block;
-  }
   .ed-heading {
     padding-bottom: 22px;
   }
@@ -713,28 +729,6 @@
   }
   .ed-map {
     margin-top: 20px;
-    padding: 10px 14px;
-    display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 3px 12px;
-  }
-  .ed-map-caption {
-    justify-content: start;
-    gap: 8px;
-  }
-  .ed-map-duration {
-    margin: 0;
-    grid-area: 1 / 2;
-    font-size: 22px;
-  }
-  .ed-map-track {
-    grid-column: 1/-1;
-    height: 4px;
-    margin: 3px 0 4px;
-  }
-  .ed-map ol {
-    grid-column: 1/-1;
-    max-height: 8.75rem;
   }
   .ed-map li button {
     padding: 4px 2px;
@@ -779,8 +773,4 @@
   .ed-player .ed-quiet {
     font-size: 11px;
   }
-}
-.ed-map-range {
-  font-size: clamp(19px, 2vw, 27px);
-  font-variant-numeric: tabular-nums;
 }

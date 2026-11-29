@@ -57,7 +57,7 @@ function Library({ start }: { start: boolean }) {
   return (
     <div className="library">
       <BrandHeader onUpload={() => setUpload(true)} />
-      <main className="library-main">
+      <main className="library-main library-index">
         <header className="library-heading">
           <h1>最近纪要</h1>
           {items && items.length > 0 && <span className="library-count">共 {items.length} 场录音</span>}
@@ -84,24 +84,22 @@ function Library({ start }: { start: boolean }) {
             {items.map((r) => (
               <li key={r.id}>
                 <a className="echo-press" href={recordingUrl(r.id)}>
-                  <span className="doc-icon" aria-hidden="true" />
-                  <span className="lib-entry-title">
+                  <span className="lib-recording-icon" aria-hidden="true" />
+                  <span className="lib-entry">
                     <strong>{r.title}</strong>
-                    {r.date && <time dateTime={r.date}>{r.date}</time>}
-                  </span>
-                  <span className="lib-entry-stats">
-                    {r.duration != null && (
-                      <span className="lib-duration" aria-label={'录音时长 ' + timecode(r.duration)}>
-                        {timecode(r.duration)}
+                    <span className="lib-entry-meta">
+                      {r.date && <time dateTime={r.date}>{r.date}</time>}
+                      <span className={r.latest_revision ? undefined : 'lib-pending'}>
+                        {r.latest_revision ? '第 ' + r.latest_revision + ' 版' : '待生成纪要'}
                       </span>
-                    )}
-                    <span className={'lib-revision' + (r.latest_revision ? '' : ' is-pending')}>
-                      {r.latest_revision ? '第 ' + r.latest_revision + ' 版' : '待生成纪要'}
                     </span>
                   </span>
-                  <span className="row-arrow" aria-hidden="true">
-                    →
-                  </span>
+                  {r.duration != null && (
+                    <span className="lib-duration" aria-label={'录音时长 ' + timecode(r.duration)}>
+                      {timecode(r.duration)}
+                    </span>
+                  )}
+                  <span className="row-arrow" aria-hidden="true" />
                 </a>
               </li>
             ))}

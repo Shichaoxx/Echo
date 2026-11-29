@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import type { Block, Edit, Minutes, ReaderProps, Ref } from './types';
+import type { Block, Edit, Minutes, ReaderProps } from './types';
+import ClipPlayer, { canPlayCue, formatTime, type ClipPlayerHandle, type Cue } from './ClipPlayer';
 import './reader.css';
 
 const labels = {
@@ -11,17 +12,10 @@ const labels = {
   related: '相关资料',
 };
 type Section = keyof typeof labels;
-const formatTime = (seconds: number) => {
-  const n = Math.floor(Math.max(0, seconds));
-  const parts = [Math.floor(n / 60) % 60, n % 60].map((v) => String(v).padStart(2, '0'));
-  if (n >= 3600) parts.unshift(String(Math.floor(n / 3600)));
-  return parts.join(':');
-};
+const sidebarQuery = '(min-width: 801px)';
 const byTime = (a: Block, b: Block) => firstRef(a).start - firstRef(b).start;
 const firstRef = (block: Block) =>
   block.evidence.reduce((first, ref) => (ref.start < first.start ? ref : first));
-type Cue = Pick<Ref, 'start' | 'end' | 'playable'> & { label?: '章节回听' | '追问回听' };
-
 function discussionCue(block: Block, doc: Minutes, duration: number | null): Cue {
   const first = firstRef(block);
   const chapter = block.type === 'chapter';
@@ -35,13 +29,6 @@ function discussionCue(block: Block, doc: Minutes, duration: number | null): Cue
     playable: first.playable && first.start >= doc.scope.start,
     label: chapter ? '章节回听' : '追问回听',
   };
-}
-
-function playbackIssue(media: MediaError | null, reason?: Error) {
-  if (reason?.name === 'NotAllowedError') return '浏览器已暂停音频。请点击播放继续回听。';
-  if (media?.code === 3) return '浏览器无法解码这份音频，请检查媒体格式。';
-  if (media?.code === 2) return '读取原声时连接中断。请重试，或在“转写与录音”中核对源文件。';
-  return '原声无法加载：媒体格式可能不受支持，或源文件已经改变。仍可展开原文核对。';
 }
 
 const scopeText = (doc: Minutes) => {
@@ -160,23 +147,20 @@ export default function Reader({
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [showSidebar, setShowSidebar] = useState(() => window.matchMedia(sidebarQuery).matches);
   const [active, setActive] = useState<Section>('summary');
+  const highlighted = useRef<Section>('summary');
   const scroll = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDetailsElement>(null);
   const mobile = useRef<HTMLDetailsElement>(null);
-  const audio = useRef<HTMLAudioElement>(null);
-  const sequence = useRef(0);
-  const pendingSeek = useRef<number | null>(null);
-  const [clip, setClip] = useState<Cue | null>(null);
-  const [playing, setPlaying] = useState(false);
-  const [position, setPosition] = useState(0);
-  const [playError, setPlayError] = useState('');
-  const [mediaFailed, setMediaFailed] = useState(false);
-  const regions = (Object.keys(labels) as Section[]).filter(
-    (key) => key === 'related' || doc.blocks.some((b) => b.type === key),
+  const player = useRef<ClipPlayerHandle>(null);
+  const regions = useMemo(
+    () => (Object.keys(labels) as Section[]).filter(
+      (key) => key === 'related' || doc.blocks.some((b) => b.type === key),
+    ),
+    [doc.blocks],
   );
   const chapters = useMemo(() => doc.blocks.filter((b) => b.type === 'chapter').sort(byTime), [doc]);
-  // The timeline and headings share the same intervals while the player updates its position.
   const cues = useMemo(() => {
     const intervals = new Map<string, Cue>();
     for (const block of doc.blocks) {
@@ -187,6 +171,13 @@ export default function Reader({
     return intervals;
   }, [doc, recording.duration]);
   const showChapterMap = !draft && chapters.length > 0 && doc.verified && doc.scope.end > doc.scope.start;
+  useEffect(() => {
+    const media = window.matchMedia(sidebarQuery);
+    const update = () => setShowSidebar(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
   const table = new Map(doc.blocks.map((b) => [b.id, b]));
   const snapshots = [
     ...new Map(doc.blocks.flatMap((b) => b.evidence.map((r) => [r.index, r] as const))).values(),
@@ -201,22 +192,6 @@ export default function Reader({
     );
   });
 
-  function closePlayback() {
-    sequence.current++;
-    pendingSeek.current = null;
-    audio.current?.pause();
-    setClip(null);
-    setPlaying(false);
-    setPlayError('');
-  }
-  useEffect(() => {
-    // A guarded stream belongs to exactly one saved revision.
-    closePlayback();
-    setMediaFailed(false);
-    return () => {
-      sequence.current++;
-    };
-  }, [doc.recording_id, doc.source_run_id, doc.revision, doc.media_url]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -262,7 +237,7 @@ export default function Reader({
   function navigate(fn: () => void) {
     if (!allowLeave()) return;
     setDraft(null);
-    closePlayback();
+    player.current?.close();
     if (menu.current) menu.current.open = false;
     fn();
   }
@@ -293,7 +268,7 @@ export default function Reader({
     if (busy || draft || value === doc.revision) return;
     setBusy(true);
     setNotice('');
-    closePlayback();
+    player.current?.close();
     try {
       await onHistory(value);
       if (menu.current) {
@@ -315,26 +290,58 @@ export default function Reader({
         },
     );
   }
+  function highlight(section: Section) {
+    if (highlighted.current === section) return;
+    highlighted.current = section;
+    setActive(section);
+  }
+  useEffect(() => {
+    const container = scroll.current;
+    if (!container) return;
+    const sections = regions.map((id) => ({
+      id,
+      node: container.querySelector<HTMLElement>('#ed-' + id)!,
+      threshold: 0,
+    }));
+    let bottom = 0;
+    const onScroll = () => {
+      const position = container.scrollTop;
+      let section = regions[0];
+      if (bottom > 1 && position >= bottom - 2) {
+        section = regions[regions.length - 1];
+      } else {
+        for (const item of sections) {
+          if (item.threshold > position) break;
+          section = item.id;
+        }
+      }
+      highlight(section);
+    };
+    // 布局变化时才测量，滚动时只读偏移。 Measure on reflow so scrolling only reads the offset.
+    const measure = () => {
+      const offset = container.getBoundingClientRect().top +
+        parseFloat(getComputedStyle(container).scrollPaddingTop) + 20 - container.scrollTop;
+      for (const item of sections) item.threshold = item.node.getBoundingClientRect().top - offset;
+      bottom = container.scrollHeight - container.clientHeight;
+      onScroll();
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    observer.observe(container.querySelector('.ed-article')!);
+    for (const item of sections) observer.observe(item.node);
+    measure();
+    container.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      container.removeEventListener('scroll', onScroll);
+      observer.disconnect();
+    };
+  }, [regions]);
   function jump(section: Section) {
     if (mobile.current) mobile.current.open = false;
     const node = window.document.getElementById('ed-' + section);
     node?.scrollIntoView({ block: 'start' });
     node?.focus({ preventScroll: true });
-    setActive(section);
-  }
-  function updateActive() {
-    const container = scroll.current;
-    if (!container) return;
-    const top =
-      container.getBoundingClientRect().top + parseFloat(getComputedStyle(container).scrollPaddingTop) + 20;
-    let next = regions[0];
-    for (const section of regions) {
-      const el = window.document.getElementById('ed-' + section);
-      if (el && el.getBoundingClientRect().top <= top) next = section;
-    }
-    if (container.scrollHeight - container.clientHeight - container.scrollTop < 2)
-      next = regions[regions.length - 1];
-    setActive(next);
+    highlight(section);
   }
   function reveal(id: string) {
     const section = window.document.getElementById('ed-block-' + id);
@@ -343,52 +350,18 @@ export default function Reader({
     section?.scrollIntoView({ block: 'start' });
     section?.focus({ preventScroll: true });
   }
-  function canPlay(r: Cue) {
-    return !!doc.media_url && doc.verified && r.playable && r.start >= doc.media_offset && r.end > r.start;
-  }
-  function play(r: Cue, start = r.start) {
-    const player = audio.current;
-    if (!canPlay(r) || !player || !doc.media_url) return;
-    const request = ++sequence.current;
-    setPlayError('');
-    setClip(r);
-    setPosition(start);
-    if (player.getAttribute('src') !== doc.media_url) player.src = doc.media_url;
-    else if (mediaFailed) {
-      setMediaFailed(false);
-      player.load();
-    }
-    const target = Math.max(0, start - doc.media_offset);
-    if (player.readyState < 1) pendingSeek.current = target;
-    else {
-      pendingSeek.current = null;
-      player.currentTime = target;
-    }
-    void player.play().catch((error: Error) => {
-      if (request === sequence.current && error.name !== 'AbortError') {
-        setPlaying(false);
-        setPlayError(playbackIssue(player.error, error));
-      }
-    });
-  }
-  function tick() {
-    const node = audio.current;
-    if (!node || !clip) return;
-    const here = doc.media_offset + node.currentTime;
-    if (here >= clip.end && !node.paused) node.pause();
-    setPosition(Math.min(clip.end, Math.max(clip.start, here)));
-  }
   function stamp(r: Cue, question?: string) {
     const time = formatTime(r.start);
     const label = r.label || '回听原声';
+    const playable = canPlayCue(doc, r);
     return (
       <button
         type="button"
         className={question ? 'ed-jump ed-heading-jump' : 'ed-jump'}
-        disabled={!canPlay(r)}
-        aria-label={[canPlay(r) ? label : '无法回听', time, question].filter(Boolean).join(' ')}
-        title={canPlay(r) ? label + ' ' + time + '–' + formatTime(r.end) : '原文快照可读，当前无法回听'}
-        onClick={() => play(r)}
+        disabled={!playable}
+        aria-label={[playable ? label : '无法回听', time, question].filter(Boolean).join(' ')}
+        title={playable ? label + ' ' + time + '–' + formatTime(r.end) : '原文快照可读，当前无法回听'}
+        onClick={() => player.current?.play(r)}
       >
         {question ? (
           <>
@@ -426,7 +399,7 @@ export default function Reader({
             <span className="ed-subtle">
               {' '}
               – {formatTime(r.end)}
-              {!canPlay(r) ? ' · 无法回听' : ''}
+              {!canPlayCue(doc, r) ? ' · 无法回听' : ''}
             </span>
           </div>
         ))}
@@ -543,7 +516,7 @@ export default function Reader({
           <strong>{doc.scope.kind === 'full' ? '录音章节' : '转写章节'}</strong>
           <span>{chapters.length} 章</span>
         </div>
-        <div className={doc.scope.kind === 'full' ? 'ed-map-duration' : 'ed-map-duration ed-map-range'}>
+        <div className="ed-map-duration">
           {doc.scope.kind === 'full'
             ? formatTime(span)
             : formatTime(doc.scope.start) + ' – ' + formatTime(doc.scope.end)}
@@ -566,7 +539,7 @@ export default function Reader({
         <ol>
           {chapters.map((chapter) => {
             const cue = cues.get(chapter.id)!;
-            const action = canPlay(cue) ? '回听章节' : '查看章节';
+            const action = canPlayCue(doc, cue) ? '回听章节' : '查看章节';
             return (
               <li key={chapter.id}>
                 <button
@@ -575,7 +548,7 @@ export default function Reader({
                   aria-label={action + ' ' + formatTime(cue.start) + ' ' + chapter.title}
                   onClick={() => {
                     reveal(chapter.id);
-                    if (canPlay(cue)) play(cue);
+                    player.current?.play(cue);
                   }}
                 >
                   <time>{formatTime(cue.start)}</time>
@@ -700,8 +673,8 @@ export default function Reader({
             )
           )}
           <details ref={menu} className="ed-menu">
-            <summary className="echo-press" aria-label="文档操作">
-              操作 <span aria-hidden="true">⌄</span>
+            <summary className="echo-press" aria-label="文档操作" title="文档操作">
+              <span className="ed-more" aria-hidden="true">•••</span>
             </summary>
             <div className="ed-menu-panel echo-glass">
               <label>
@@ -736,12 +709,13 @@ export default function Reader({
       </header>
       <div className="ed-shell">
         <aside className="ed-aside">
-          <p className="ed-aside-title">目录</p>
+          <p className="ed-aside-title">文档目录</p>
           {toc()}
+          {showChapterMap && showSidebar && chapterMap()}
         </aside>
-        <div className="ed-scroll" ref={scroll} onScroll={updateActive}>
+        <div className="ed-scroll" ref={scroll}>
           <main className="ed-article">
-            <header className={showChapterMap ? 'ed-heading ed-has-map' : 'ed-heading'}>
+            <header className="ed-heading">
               <div className="ed-heading-copy">
                 <p className="ed-doctype">智能纪要</p>
                 <h1>{recording.title}</h1>
@@ -756,7 +730,7 @@ export default function Reader({
                   </span>
                 </p>
               </div>
-              {showChapterMap && chapterMap()}
+              {showChapterMap && !showSidebar && chapterMap()}
             </header>
             {doc.warning && (
               <p className="ed-alert" role="status">
@@ -798,65 +772,13 @@ export default function Reader({
           </main>
         </div>
       </div>
-      <audio
-        ref={audio}
-        preload="none"
-        onLoadedMetadata={(event) => {
-          if (pendingSeek.current !== null) {
-            event.currentTarget.currentTime = pendingSeek.current;
-            pendingSeek.current = null;
-          }
-        }}
-        onTimeUpdate={tick}
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onError={(event) => {
-          setPlaying(false);
-          setMediaFailed(true);
-          setPlayError(playbackIssue(event.currentTarget.error));
-        }}
+      <ClipPlayer
+        key={JSON.stringify([
+          doc.recording_id, doc.source_run_id, doc.revision, doc.media_url, doc.media_offset, doc.verified,
+        ])}
+        ref={player}
+        source={doc}
       />
-      {clip && (
-        <footer className="ed-player echo-glass" aria-label={clip.label || '引文回听'}>
-          <button
-            className="ed-play echo-press"
-            aria-label={playing ? '暂停回听' : mediaFailed ? '重试回听' : '继续回听'}
-            disabled={!canPlay(clip)}
-            onClick={() => {
-              if (playing) audio.current?.pause();
-              else play(clip, position >= clip.end ? clip.start : position);
-            }}
-          >
-            {playing ? 'Ⅱ' : '▶'}
-          </button>
-          <span className="ed-player-label">{clip.label || '原声回听'}</span>
-          <span className="ed-player-time">
-            {formatTime(position)} / {formatTime(clip.end)}
-          </span>
-          <input
-            type="range"
-            aria-label={(clip.label || '引文') + '播放位置'}
-            disabled={!canPlay(clip)}
-            min={clip.start}
-            max={clip.end}
-            step={0.01}
-            value={position}
-            onChange={(e) => {
-              const value = Number(e.target.value);
-              setPosition(value);
-              if (audio.current) audio.current.currentTime = value - doc.media_offset;
-            }}
-          />
-          <button className="ed-quiet echo-press" onClick={closePlayback}>
-            收起
-          </button>
-          {playError && (
-            <span role="status" className="ed-subtle">
-              {playError}
-            </span>
-          )}
-        </footer>
-      )}
     </div>
   );
 }
