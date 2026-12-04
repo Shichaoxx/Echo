@@ -75,7 +75,7 @@ python3 -m unittest discover -s tests
 cd frontend && npx playwright test
 ```
 
-浏览器回归测试使用临时资料库，具体启动选项见 Playwright 配置。归档源码位于 `main`。0.x 和 1.x 早期原型分别保存在 `archive-0.x-final` 和 `archive-1.x-prototype` 标签。
+浏览器回归测试使用临时资料库，具体启动选项见 Playwright 配置。归档源码位于 `main`。要查看与安装包对应的源码，请使用 `v1.0.0-alpha.4` 标签。
 
 ## 构建 macOS 安装包
 
@@ -93,7 +93,7 @@ python3 scripts/build_macos.py --model-dir "/path/to/whisper-turbo"
 python3 tests/packaged_asr.py "/Volumes/Echo/Echo.app"
 ```
 
-已安装的 alpha.4 通过 `v1/rebuild` 标签读取 `updates/appcast.xml`。该标签指向 alpha.4 的发布提交，保留已安装应用使用的更新地址。
+已安装的 alpha.4 从 `v1/rebuild` 分支读取 `updates/appcast.xml`。这个分支只存放更新清单，供应用中的「检查更新」使用。
 
 如恢复发布，递增 `scripts/build_macos.py` 中的 `BUILD_NUMBER`，将最终 DMG 上传到对应版本的 GitHub Release，再用相同的 DMG 生成更新条目。发布时须确保已安装应用使用的更新地址能读取该条目。签名工具使用发布者钥匙串中 `io.github.shichaoxx.echo.v1` 账户的 Ed25519 密钥，应用内仅嵌入对应的公钥。
 
